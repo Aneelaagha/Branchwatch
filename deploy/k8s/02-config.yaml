@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: branchwatch-config, namespace: branchwatch}
+data:
+  POSTGRES_DB: branchwatch
+  POSTGRES_USER: branchwatch
+  BRANCHWATCH_TICK_SECONDS: "30"

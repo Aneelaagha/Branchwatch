@@ -1,0 +1,13 @@
+# Single-container PUBLIC DEMO: bundled PostgreSQL, sample data, a visitor token shown in the page.
+# Data is lost on restart. Never put real data in this image.
+FROM python:3.12-slim
+RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin bw
+WORKDIR /src
+COPY pyproject.toml ./
+COPY src ./src
+RUN pip install --no-cache-dir ".[demo]"
+USER 10001
+ENV PYTHONUNBUFFERED=1 PORT=8000 BRANCHWATCH_DEMO=1 BRANCHWATCH_EMBEDDED_PG=1 \
+    BRANCHWATCH_TOKENS="demo-visitor-token-0123456789:operator:visitor" BRANCHWATCH_TICK_SECONDS=15
+EXPOSE 8000
+CMD ["branchwatch", "serve"]

@@ -1,0 +1,54 @@
+# The app itself never talks to the Kubernetes API, so its ServiceAccount has no token and no permissions.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: branchwatch, namespace: branchwatch}
+automountServiceAccountToken: false
+---
+# Humans. Bind these to groups from your identity provider. Neither role can read Secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: branchwatch-viewer, namespace: branchwatch}
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, services, events]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: branchwatch-operator, namespace: branchwatch}
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, services, events]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [replicasets, statefulsets]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, patch]          # rollout restart / rollout undo
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create]         # kubectl create job --from=cronjob/branchwatch-backup
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: branchwatch-viewers, namespace: branchwatch}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: branchwatch-viewer}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: branchwatch-viewers}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: branchwatch-operators, namespace: branchwatch}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: branchwatch-operator}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: branchwatch-operators}

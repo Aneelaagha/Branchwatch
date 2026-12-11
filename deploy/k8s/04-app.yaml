@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: branchwatch, namespace: branchwatch}
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5                 # kubectl rollout undo needs history
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector: {matchLabels: {app: branchwatch}}
+  template:
+    metadata: {labels: {app: branchwatch}}
+    spec:
+      serviceAccountName: branchwatch
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: migrate                   # schema changes are additive, so the previous image keeps working
+          image: branchwatch:1.0.0
+          args: [branchwatch, migrate, up]
+          env:
+            - name: BRANCHWATCH_DSN
+              valueFrom: {secretKeyRef: {name: branchwatch-secrets, key: BRANCHWATCH_DSN}}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 256Mi}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+      containers:
+        - name: api
+          image: branchwatch:1.0.0
+          ports: [{name: http, containerPort: 8000}]
+          env:
+            - {name: BRANCHWATCH_AUTO_MIGRATE, value: "0"}
+            - name: BRANCHWATCH_TICK_SECONDS
+              valueFrom: {configMapKeyRef: {name: branchwatch-config, key: BRANCHWATCH_TICK_SECONDS}}
+            - name: BRANCHWATCH_DSN
+              valueFrom: {secretKeyRef: {name: branchwatch-secrets, key: BRANCHWATCH_DSN}}
+            - name: BRANCHWATCH_TOKENS
+              valueFrom: {secretKeyRef: {name: branchwatch-secrets, key: BRANCHWATCH_TOKENS}}
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:                  # the process is alive; never depends on the database
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 15
+          readinessProbe:                 # database reachable and schema at the expected version
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+            failureThreshold: 2
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: branchwatch, namespace: branchwatch}
+spec:
+  selector: {app: branchwatch}
+  ports: [{name: http, port: 8000, targetPort: http}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: branchwatch, namespace: branchwatch}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: branchwatch}}

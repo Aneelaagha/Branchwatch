@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "branchwatch"
+version = "1.0.0"
+requires-python = ">=3.11"
+dependencies = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "psycopg[binary,pool]>=3.1"]
+
+[project.optional-dependencies]
+demo = ["pixeltable-pgserver"]
+test = ["pytest>=8", "httpx", "pixeltable-pgserver", "pyyaml", "kubernetes-validate"]
+
+[project.scripts]
+branchwatch = "branchwatch.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+branchwatch = ["migrations/*.sql", "web/*.html"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+filterwarnings = ["ignore::DeprecationWarning"]

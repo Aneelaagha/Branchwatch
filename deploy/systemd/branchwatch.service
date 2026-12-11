@@ -1,0 +1,25 @@
+[Unit]
+Description=BranchWatch security monitoring API
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+User=branchwatch
+Group=branchwatch
+EnvironmentFile=/etc/branchwatch/branchwatch.env
+ExecStartPre=/opt/branchwatch/bin/branchwatch migrate up
+ExecStart=/opt/branchwatch/bin/branchwatch serve --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,217 @@
+zabbix_export:
+  version: '6.0'
+  date: '2026-01-01T00:00:00Z'
+  groups:
+    - uuid: cd215fe721d44eeca7e89bd5f0368621
+      name: Templates/Applications
+  templates:
+    - uuid: e4cd432ca42748f096afde0ccca04411
+      template: 'BranchWatch by HTTP'
+      name: 'BranchWatch by HTTP'
+      description: 'Monitors the BranchWatch API with HTTP agent items. Set the macros on the host. Written for Zabbix 6.0+.'
+      groups:
+        - name: Templates/Applications
+      macros:
+        - macro: '{$BRANCHWATCH.URL}'
+          value: 'http://branchwatch.branchwatch.svc:8000'
+          description: 'Base URL of the API, without a trailing slash'
+        - macro: '{$BRANCHWATCH.TOKEN}'
+          type: SECRET_TEXT
+          description: 'Token with the viewer role'
+      items:
+        - uuid: 6cefa54e42b24247958902b3e6df078c
+          name: 'BranchWatch: stats (raw)'
+          type: HTTP_AGENT
+          key: branchwatch.stats.get
+          delay: 30s
+          history: '0'
+          trends: '0'
+          value_type: TEXT
+          url: '{$BRANCHWATCH.URL}/v1/stats'
+          timeout: 5s
+          headers:
+            - name: Authorization
+              value: 'Bearer {$BRANCHWATCH.TOKEN}'
+        - uuid: 8290ee3ddc6b407ca5c0b90df49299f0
+          name: 'BranchWatch: critical incidents open (P1)'
+          type: DEPENDENT
+          key: branchwatch.incidents.p1
+          delay: '0'
+          history: 14d
+          trends: 90d
+          value_type: UNSIGNED
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.open.p1
+          master_item:
+            key: branchwatch.stats.get
+        - uuid: b7cf139d0a374fd587d37751928140b4
+          name: 'BranchWatch: high incidents open (P2)'
+          type: DEPENDENT
+          key: branchwatch.incidents.p2
+          delay: '0'
+          history: 14d
+          trends: 90d
+          value_type: UNSIGNED
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.open.p2
+          master_item:
+            key: branchwatch.stats.get
+        - uuid: 597f264da408440d9f20a51814e77f56
+          name: 'BranchWatch: medium incidents open (P3)'
+          type: DEPENDENT
+          key: branchwatch.incidents.p3
+          delay: '0'
+          history: 14d
+          trends: 90d
+          value_type: UNSIGNED
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.open.p3
+          master_item:
+            key: branchwatch.stats.get
+        - uuid: d24d67c1349847e4a58d22bfa43d94d2
+          name: 'BranchWatch: incidents past their SLA'
+          type: DEPENDENT
+          key: branchwatch.incidents.overdue
+          delay: '0'
+          history: 14d
+          trends: 90d
+          value_type: UNSIGNED
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.overdue
+          master_item:
+            key: branchwatch.stats.get
+        - uuid: 6da7ed16ec03468b96c53f5afd8af9a4
+          name: 'BranchWatch: age of oldest open incident'
+          type: DEPENDENT
+          key: branchwatch.incidents.oldest
+          delay: '0'
+          history: 14d
+          trends: 90d
+          value_type: UNSIGNED
+          units: s
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.oldest_open_seconds
+          master_item:
+            key: branchwatch.stats.get
+        - uuid: a7128d798d73493f9cb795774fb16c91
+          name: 'BranchWatch: events received in the last hour'
+          type: DEPENDENT
+          key: branchwatch.events.hour
+          delay: '0'
+          history: 14d
+          trends: 90d
+          value_type: UNSIGNED
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.events_last_hour
+          master_item:
+            key: branchwatch.stats.get
+        - uuid: ea6aaf8e93c0484cab61adec45dfab83
+          name: 'BranchWatch: audit log entries'
+          type: DEPENDENT
+          key: branchwatch.audit.entries
+          delay: '0'
+          history: 14d
+          trends: 90d
+          value_type: UNSIGNED
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.audit.entries
+          master_item:
+            key: branchwatch.stats.get
+        - uuid: 5d921f7b6d16462f9b9c2460ce0507e4
+          name: 'BranchWatch: audit chain head hash'
+          type: DEPENDENT
+          key: branchwatch.audit.head
+          delay: '0'
+          history: 14d
+          trends: '0'
+          value_type: CHAR
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.audit.head
+          master_item:
+            key: branchwatch.stats.get
+        - uuid: 852dd1b86e7c4cc684550bb25e102ccf
+          name: 'BranchWatch: liveness HTTP status'
+          type: HTTP_AGENT
+          key: branchwatch.live
+          delay: 30s
+          history: 14d
+          trends: 90d
+          value_type: UNSIGNED
+          url: '{$BRANCHWATCH.URL}/healthz'
+          retrieve_mode: HEADERS
+          status_codes: '200,503'
+          timeout: 5s
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'HTTP\/[\d.]+\s+(\d+)'
+                - \1
+        - uuid: 086d249b16244f739e34362e3c5200de
+          name: 'BranchWatch: readiness HTTP status'
+          type: HTTP_AGENT
+          key: branchwatch.ready
+          delay: 30s
+          history: 14d
+          trends: 90d
+          value_type: UNSIGNED
+          url: '{$BRANCHWATCH.URL}/readyz'
+          retrieve_mode: HEADERS
+          status_codes: '200,503'
+          timeout: 5s
+          preprocessing:
+            - type: REGEX
+              parameters:
+                - 'HTTP\/[\d.]+\s+(\d+)'
+                - \1
+      triggers:
+        - uuid: 851307af1b114ad690643a12675b8623
+          expression: 'last(/BranchWatch by HTTP/branchwatch.incidents.p1)>0'
+          name: 'BranchWatch: critical incident open'
+          priority: DISASTER
+          description: 'At least one P1 incident (unwitnessed entry, tamper sequence or long blackout) is open.'
+        - uuid: eb35fba17ca3445e9ef135ea4ab43663
+          expression: 'last(/BranchWatch by HTTP/branchwatch.incidents.overdue)>0'
+          name: 'BranchWatch: incident past SLA'
+          priority: HIGH
+          description: 'An open incident has not been acknowledged or resolved within its SLA.'
+        - uuid: 2ac978b5490f40d49e1a901bd2a40c5d
+          expression: 'max(/BranchWatch by HTTP/branchwatch.ready,3m)<>200'
+          name: 'BranchWatch: not ready'
+          priority: AVERAGE
+          description: 'Readiness probe is failing: database down or schema version mismatch.'
+        - uuid: 5c84f2e4f17b421b9041496795eaac26
+          expression: 'max(/BranchWatch by HTTP/branchwatch.live,3m)<>200'
+          name: 'BranchWatch: not responding'
+          priority: HIGH
+          description: 'Liveness probe is failing.'
+        - uuid: ffb7a19a335f4a0b85e3a6b275476fbf
+          expression: 'nodata(/BranchWatch by HTTP/branchwatch.stats.get,3m)=1'
+          name: 'BranchWatch: no stats received'
+          priority: HIGH
+          description: 'Zabbix could not read /v1/stats. Check the token macro and network policy.'
+        - uuid: c15bf560b1674f27ac0dea8e396736bb
+          expression: 'change(/BranchWatch by HTTP/branchwatch.audit.entries)<0'
+          name: 'BranchWatch: audit log shrank'
+          priority: DISASTER
+          description: 'The audit log has fewer entries than before. Either a restore from an older backup or tampering.'
+        - uuid: 0f8860dbdb4946bbb919856e11d6ac22
+          expression: 'last(/BranchWatch by HTTP/branchwatch.events.hour)=0 and nodata(/BranchWatch by HTTP/branchwatch.stats.get,3m)=0'
+          name: 'BranchWatch: no events for an hour'
+          priority: WARNING
+          description: 'No device events arrived in the last hour. Gateways may be down.'

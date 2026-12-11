@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BranchWatch</title>
+<style>
+:root{--bg:#101112;--panel:#17191a;--line:#2a2d2e;--ink:#e7e4dc;--mute:#8c8a82;--p1:#e5483a;--p2:#f0a020;--p3:#c9b84a;--p4:#7d8083;--ok:#6fae7a;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+button{font:12px var(--mono);color:var(--ink);background:transparent;border:1px solid #444849;padding:5px 9px;cursor:pointer}
+button:hover{background:#232627}button:disabled{opacity:.4;cursor:default}
+header{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:12px 20px;border-bottom:1px solid var(--line)}
+.brand{font:700 13px var(--mono);letter-spacing:.2em}.sp{flex:1}
+.conn{font:11px var(--mono);color:var(--mute)}.conn.bad{color:var(--p1)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));border-bottom:1px solid var(--line)}
+.stat{padding:12px 20px;border-right:1px solid var(--line)}
+.stat b{display:block;font:700 30px var(--mono)}.stat span{font:10px var(--mono);letter-spacing:.15em;color:var(--mute)}
+.p1{color:var(--p1)}.p2{color:var(--p2)}.p3{color:var(--p3)}.ok{color:var(--ok)}
+main{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0}
+@media(max-width:1000px){main{grid-template-columns:1fr}}
+section{padding:16px 20px;border-right:1px solid var(--line)}
+h2{margin:0 0 10px;font:11px var(--mono);letter-spacing:.2em;color:var(--mute);font-weight:400}
+.branch{background:var(--panel);border:1px solid var(--line);padding:12px;margin-bottom:14px}
+.bh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+.bh b{font-size:15px}.bh span{font:11px var(--mono);color:var(--mute)}
+svg{width:100%;height:auto;max-height:230px;display:block}
+.wall{fill:none;stroke:#3a3d3e;stroke-width:2}
+.door rect{fill:#3a3d3e}.door.alarm rect{fill:var(--p1);animation:pulse 1s infinite}
+.cam circle{fill:var(--p2);stroke:none}.cam.off circle{fill:none;stroke:var(--p1);stroke-width:2}
+.cam .x{stroke:var(--p1);stroke-width:2}
+.cover{stroke:#5a5340;stroke-dasharray:3 3;stroke-width:1}.cover.blind{stroke:var(--p1)}
+text{font:9px var(--mono);fill:var(--mute)}
+@keyframes pulse{50%{opacity:.35}}
+.sim{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.inc{background:var(--panel);border:1px solid var(--line);border-left-width:4px;margin-bottom:8px;padding:10px 12px}
+.inc.P1{border-left-color:var(--p1)}.inc.P2{border-left-color:var(--p2)}.inc.P3{border-left-color:var(--p3)}.inc.P4{border-left-color:var(--p4)}
+.inc.done{opacity:.5}
+.row{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.tag{font:700 11px var(--mono)}.rule{font:12px var(--mono);letter-spacing:.05em}
+.meta{font:11px var(--mono);color:var(--mute)}.late{color:var(--p1)}
+.acts{display:flex;gap:6px;margin-top:8px}
+.ev{font:11px var(--mono);color:var(--mute);margin:6px 0 0 4px;border-left:1px solid var(--line);padding-left:10px}
+.audit{background:var(--panel);border:1px solid var(--line);padding:12px;margin-bottom:14px}
+.audit .st{font:700 13px var(--mono)}
+.login{max-width:380px;margin:12vh auto;padding:24px;border:1px solid var(--line);background:var(--panel)}
+.login input{width:100%;padding:9px;margin:10px 0;background:#0c0d0d;border:1px solid #444849;color:var(--ink);font:13px var(--mono)}
+.empty{color:var(--mute);font:12px var(--mono);padding:8px 0}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+const $app = document.getElementById("app");
+const store = { token: sessionStorage.getItem("bw_token") || "", info: null, stats: null, incidents: [], branches: [],
+  open: {}, verify: null, msg: "", bad: false };
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+const NS = "http://www.w3.org/2000/svg";
+function s(tag, attrs, ...kids) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+  for (const kid of kids.flat()) if (kid != null) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { Authorization: "Bearer " + store.token, "Content-Type": "application/json" } });
+  if (res.status === 401) { store.token = ""; sessionStorage.removeItem("bw_token"); render(); throw new Error("unauthorized"); }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.detail || body.error || res.status);
+  return body;
+}
+const dur = (sec) => { sec = Math.max(0, Math.round(sec)); const m = Math.floor(sec / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : m ? `${m}m ${sec % 60}s` : `${sec}s`; };
+const NAMES = { UNWITNESSED_ENTRY: "UNWITNESSED ENTRY", TAMPER_SEQUENCE: "TAMPER SEQUENCE", DOOR_ALARM: "DOOR ALARM", DOOR_HELD: "DOOR HELD OPEN",
+  REPEATED_DOOR_ALARM: "REPEATED ALARMS", CAMERA_OUTAGE: "CAMERA OUTAGE", CAMERA_BLACKOUT: "CAMERA BLACKOUT" };
+
+function plan(b) {
+  const doors = b.devices.filter((d) => d.kind === "door"), cams = b.devices.filter((d) => d.kind === "camera");
+  const pos = {}, svg = s("svg", { viewBox: "0 0 320 190", role: "img", "aria-label": `Floor plan of ${b.name}` });
+  svg.append(s("rect", { class: "wall", x: 12, y: 22, width: 296, height: 146 }));
+  const top = Math.ceil(doors.length / 2);
+  doors.forEach((d, i) => {
+    const onTop = i < top, row = onTop ? i : i - top, count = onTop ? top : doors.length - top;
+    pos[d.id] = { x: 12 + (296 * (row + 1)) / (count + 1), y: onTop ? 22 : 168 };
+  });
+  cams.forEach((c, i) => { pos[c.id] = { x: 12 + (296 * (i + 1)) / (cams.length + 1), y: 95 }; });
+  cams.forEach((c) => c.covers.forEach((d) => {
+    if (!pos[d]) return;
+    const others = cams.filter((o) => o.id !== c.id && o.covers.includes(d) && o.online);
+    svg.append(s("line", { class: "cover" + (!c.online && !others.length ? " blind" : ""), x1: pos[c.id].x, y1: pos[c.id].y, x2: pos[d].x, y2: pos[d].y }));
+  }));
+  doors.forEach((d) => svg.append(s("g", { class: "door" + (d.alarm ? " alarm" : "") },
+    s("rect", { x: pos[d.id].x - 16, y: pos[d.id].y - 3, width: 32, height: 6 }),
+    s("text", { x: pos[d.id].x, y: pos[d.id].y + (pos[d.id].y < 100 ? -8 : 16), "text-anchor": "middle" }, d.id))));
+  cams.forEach((c) => {
+    const p = pos[c.id], g = s("g", { class: "cam" + (c.online ? "" : " off") }, s("circle", { cx: p.x, cy: p.y, r: 7 }));
+    if (!c.online) g.append(s("line", { class: "x", x1: p.x - 4, y1: p.y - 4, x2: p.x + 4, y2: p.y + 4 }), s("line", { class: "x", x1: p.x - 4, y1: p.y + 4, x2: p.x + 4, y2: p.y - 4 }));
+    g.append(s("text", { x: p.x, y: p.y + 19, "text-anchor": "middle" }, c.id));
+    svg.append(g);
+  });
+  return svg;
+}
+
+const SCENARIOS = [["door_alarm", "Door alarm"], ["tamper", "Tamper"], ["unwitnessed", "Unwitnessed"], ["blackout", "Blackout"], ["outage", "Outage"], ["held_open", "Held open"], ["recover", "Recover all"]];
+
+function branchCard(b) {
+  return h("div", { class: "branch" },
+    h("div", { class: "bh" }, h("b", {}, b.name), h("span", { class: b.worst_priority ? "p" + b.worst_priority : "" },
+      b.open_incidents ? `${b.open_incidents} open · worst P${b.worst_priority}` : "all clear")),
+    plan(b),
+    store.info.demo && h("div", { class: "sim" }, SCENARIOS.map(([name, label]) =>
+      h("button", { onclick: () => act(() => api("/v1/demo/scenario", { method: "POST", body: JSON.stringify({ branch_id: b.id, name }) })) }, label))));
+}
+
+function incidentCard(i) {
+  const done = i.status === "resolved", due = i.sla_due_at ? (new Date(i.sla_due_at) - Date.now()) / 1000 : null;
+  const open = store.open[i.id];
+  return h("div", { class: `inc P${i.priority}` + (done ? " done" : "") },
+    h("div", { class: "row" }, h("span", { class: `tag p${i.priority}` }, "P" + i.priority), h("span", { class: "rule" }, NAMES[i.rule] || i.rule),
+      h("span", { class: "meta" }, i.branch_id), h("span", { class: "sp" }),
+      h("span", { class: "meta" }, done ? "resolved" : i.status),
+      !done && due != null && h("span", { class: "meta" + (due < 0 ? " late" : "") }, due < 0 ? `SLA overdue ${dur(-due)}` : `SLA ${dur(due)}`)),
+    h("div", {}, i.summary),
+    h("div", { class: "meta" }, `opened ${dur((Date.now() - new Date(i.opened_at)) / 1000)} ago` + (i.acknowledged_by ? ` · ack ${i.acknowledged_by}` : "")),
+    h("div", { class: "acts" },
+      !done && i.status === "open" && h("button", { onclick: () => act(() => api(`/v1/incidents/${i.id}/ack`, { method: "POST", body: "{}" })) }, "Acknowledge"),
+      !done && h("button", { onclick: () => act(() => api(`/v1/incidents/${i.id}/resolve`, { method: "POST", body: JSON.stringify({ note: "resolved from dashboard" }) })) }, "Resolve"),
+      h("button", { onclick: async () => { store.open[i.id] = open ? null : await api(`/v1/incidents/${i.id}`); render(); } }, open ? "Hide evidence" : "Evidence")),
+    open && open.events.map((e) => h("div", { class: "ev" }, `${new Date(e.occurred_at).toLocaleTimeString()}  ${e.device_id}  ${e.kind}`)));
+}
+
+function render() {
+  if (!store.token) {
+    $app.replaceChildren(h("div", { class: "login" }, h("div", { class: "brand" }, "BRANCHWATCH"),
+      h("p", { class: "meta" }, "Paste an API token (viewer, operator or admin)."),
+      h("input", { id: "tok", type: "password", autocomplete: "off", "aria-label": "API token" }),
+      h("button", { onclick: () => { store.token = document.getElementById("tok").value.trim(); sessionStorage.setItem("bw_token", store.token); poll(); } }, "Sign in"),
+      store.msg && h("p", { class: "late" }, store.msg)));
+    return;
+  }
+  const st = store.stats, v = store.verify;
+  const verdict = v ? (v.ok ? h("span", { class: "st ok" }, `CHAIN VERIFIED · ${v.checked} entries`) : h("span", { class: "st p1" }, `CHAIN BROKEN at entry ${v.first_bad_seq} (${v.reason})`))
+                    : h("span", { class: "meta" }, st ? `${st.audit.entries} entries · head ${(st.audit.head || "").slice(0, 12)}` : "");
+  $app.replaceChildren(
+    h("header", {}, h("span", { class: "brand" }, "BRANCHWATCH"), h("span", { class: "meta" }, "branch security monitoring"), h("span", { class: "sp" }),
+      h("span", { class: "conn" + (store.bad ? " bad" : "") }, store.bad ? "DISCONNECTED" : "LIVE · refresh 2s"),
+      h("button", { onclick: () => { store.token = ""; sessionStorage.removeItem("bw_token"); render(); } }, "Sign out")),
+    st && h("div", { class: "stats" },
+      [["P1 CRITICAL", st.open.p1, "p1"], ["P2 HIGH", st.open.p2, "p2"], ["P3 MEDIUM", st.open.p3, "p3"], ["PAST SLA", st.overdue, st.overdue ? "p1" : ""],
+       ["EVENTS / HOUR", st.events_last_hour, ""], ["BRANCHES", st.branches, ""]].map(([l, n, c]) => h("div", { class: "stat" }, h("b", { class: c }, n), h("span", {}, l)))),
+    h("main", {},
+      h("section", {}, h("h2", {}, "BRANCHES"), store.branches.length ? store.branches.map(branchCard) : h("div", { class: "empty" }, "No branches configured.")),
+      h("section", {},
+        h("h2", {}, "AUDIT TRAIL"),
+        h("div", { class: "audit" }, h("div", {}, verdict),
+          h("div", { class: "sim" }, h("button", { onclick: () => act(async () => { store.verify = await api("/v1/audit/verify"); }) }, "Verify chain"),
+            store.info.demo && h("button", { onclick: () => act(async () => { await api("/v1/demo/audit/tamper", { method: "POST" }); store.verify = await api("/v1/audit/verify"); }) }, "Simulate tampering"),
+            store.info.demo && h("button", { onclick: () => act(async () => { await api("/v1/demo/audit/repair", { method: "POST" }); store.verify = await api("/v1/audit/verify"); }) }, "Repair")),
+          store.info.demo && h("div", { class: "meta", style: "margin-top:6px" }, "Every incident change is chained to the previous one by SHA-256. Editing history anywhere breaks every later link.")),
+        h("h2", {}, "INCIDENT QUEUE"), store.msg && h("div", { class: "late meta" }, store.msg),
+        store.incidents.length ? store.incidents.map(incidentCard) : h("div", { class: "empty" }, "No incidents. Use a scenario button to simulate one."))));
+}
+
+async function act(fn) { try { store.msg = ""; await fn(); } catch (e) { store.msg = String(e.message || e); } await poll(true); }
+
+let busy = false;
+async function poll(force) {
+  if (busy && !force) return; busy = true;
+  try {
+    if (!store.info) store.info = await (await fetch("/v1/info")).json();
+    if (!store.token && store.info.demo_token) { store.token = store.info.demo_token; sessionStorage.setItem("bw_token", store.token); }
+    if (store.token) {
+      [store.stats, store.incidents, store.branches] = await Promise.all([api("/v1/stats"), api("/v1/incidents?limit=60"), api("/v1/branches")]);
+      store.bad = false;
+    }
+  } catch (e) { store.bad = e.message !== "unauthorized" ? true : false; if (e.message === "unauthorized") store.msg = "Token rejected."; }
+  busy = false; if (!document.activeElement || document.activeElement.tagName !== "INPUT") render();
+}
+poll(); setInterval(poll, 2000);
+</script>
+</body>
+</html>
